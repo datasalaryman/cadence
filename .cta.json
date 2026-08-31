@@ -1,0 +1,29 @@
+{
+  "projectName": "cadence",
+  "mode": "file-router",
+  "typescript": true,
+  "tailwind": true,
+  "packageManager": "bun",
+  "git": false,
+  "install": true,
+  "intent": false,
+  "addOnOptions": {
+    "drizzle": {
+      "database": "postgresql"
+    }
+  },
+  "projectPreset": "default",
+  "includeExamples": false,
+  "routerOnly": false,
+  "version": 1,
+  "framework": "react",
+  "chosenAddOns": [
+    "drizzle",
+    "form",
+    "oRPC",
+    "shadcn",
+    "biome",
+    "nitro",
+    "tanstack-query"
+  ]
+}
