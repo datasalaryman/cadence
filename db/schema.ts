@@ -9,7 +9,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { Job } from '#/orpc/jobs.schema'
+import type { Job } from './jobs.schema'
 
 export const jobs = pgTable(
   'cadence_jobs',

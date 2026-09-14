@@ -2,9 +2,9 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch'
 import { OpenAPIReferencePlugin } from '@orpc/openapi/plugins'
 import { onError } from '@orpc/server'
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4'
-import { JobSchema } from '#/orpc/jobs.schema'
 import router from '#/orpc/router'
 import { PlanSchema, TokenSchema } from '#/orpc/schema'
+import { JobSchema } from '#db/jobs.schema'
 
 export const openAPIHandler = new OpenAPIHandler(router, {
   interceptors: [

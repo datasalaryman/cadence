@@ -6,11 +6,10 @@ import type { RouterClient } from '@orpc/server'
 import { RPCHandler } from '@orpc/server/fetch'
 import { eq } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
-
-import { getDb } from '#/db/index'
-import { jobs } from '#/db/schema'
 import { handleOpenAPI } from '#/orpc/openapi'
 import router from '#/orpc/router'
+import { getDb } from '#db/index'
+import { jobs } from '#db/schema'
 
 before(async () => {
   assert.ok(

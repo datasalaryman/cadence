@@ -14,6 +14,25 @@ Cadence is a Solana DCA planner. It lets a user find tokens by name, symbol, or 
 - Nitro with the Vercel Bun runtime
 - Biome
 
+## Repository layout
+
+This monorepo uses a single root `package.json` and `bun.lock` so both apps use the same dependency versions. Install and run all commands from the repository root.
+
+```text
+apps/
+  web/                  # Full-stack TanStack Start app and API
+  worker/               # Blank TypeScript service scaffold (Bun runtime)
+db/                     # Shared connection, tables, queries, and job schemas
+drizzle/                # Shared SQL migrations and metadata
+drizzle.config.ts
+package.json            # All dependencies and scripts
+tsconfig.json           # Shared TypeScript settings and aliases
+.env.example
+.env.local              # Shared local environment (gitignored)
+```
+
+TypeScript and Biome configuration live at the repository root. Both apps and shared database code use the same `tsconfig.json`, which includes browser and Bun types. App directories have no separate package manifests or TypeScript configs.
+
 ## Local development
 
 ```bash
@@ -23,6 +42,10 @@ bun run dev
 ```
 
 The app runs at `http://localhost:3000`. API documentation is available at `http://localhost:3000/api/docs` and the OpenAPI document at `http://localhost:3000/api/openapi.json`.
+
+`bun run dev` (or `bun run dev:web`) starts the web app; `bun run dev:worker` watches the worker's empty entry point. The worker has no job-processing logic yet. Use `build:web`, `build:worker`, `start:web`, and `start:worker` for app-specific builds and startup.
+
+Environment files belong at the repository root. Bun loads them for both apps when using the root scripts, Vite's `envDir` points to the root, and Drizzle loads `.env.local` before `.env`. Deployment environment variables can be supplied directly by the host.
 
 PostgreSQL and Redis are optional for rendering the frontend. PostgreSQL is required for submitting jobs and for the job/plan persistence endpoints. `JUPITER_API_KEY` is required for token search and remains server-side.
 
@@ -35,6 +58,17 @@ bun run db:migrate
 ```
 
 The initial migration is included in `drizzle/` and creates both jobs and plans. Set `DATABASE_URL` in `.env.local` before migrating. If your development database already has tables created with `db:push`, use `bun run db:push` to sync it instead of applying the initial migration over those tables. For future schema changes, run `bun run db:generate` and commit the generated migrations.
+
+Both apps can import the same database modules using `#db/*`, configured in the root package imports and TypeScript paths:
+
+```ts
+import { getDb } from '#db/index'
+import { jobs } from '#db/schema'
+
+const rows = await getDb().select().from(jobs).limit(25)
+```
+
+Database modules are for server/worker code. Shared job validation and types live in `db/jobs.schema.ts`, with no dependency on the web app. The `#/...` alias remains specific to web source files.
 
 ## Jobs API
 
@@ -110,10 +144,12 @@ bun run typecheck
 bun run build
 ```
 
+`check` runs Biome across the repository. `typecheck` checks both apps and shared database code using the root `tsconfig.json`. `build` builds both apps. The local web output is `.output/` at the repository root; start it with `bun run start:web`. Bun bundles worker source and shared local imports into `apps/worker/dist/`, leaving third-party packages external; start it with `bun run start:worker` using the root dependency installation.
+
 Job integration tests apply migrations to a disposable PostgreSQL database and exercise the real OpenAPI and RPC handlers, JSON persistence, validation, pagination, and edit/delete conflicts:
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:password@localhost:5432/cadence_test bun run test:jobs
 ```
 
-Nitro detects Vercel during deployment and uses the configured Bun 1.x function runtime.
+For Vercel, use the repository root as the project Root Directory, `bun install --frozen-lockfile` as the install command, and `bun run build:web` as the build command. Nitro detects Vercel during deployment, writes `.vercel/output/` at the repository root, and uses the configured Bun 1.x function runtime.

@@ -1,13 +1,12 @@
 import { z } from 'zod'
-
-import { createJob, deleteJob, getJob, listJobs, updateJob } from '#/db/jobs'
 import { base } from '#/orpc/base'
+import { createJob, deleteJob, getJob, listJobs, updateJob } from '#db/jobs'
 import {
   CreateJobSchema,
   JobSchema,
   ListJobsSchema,
   UpdateJobSchema,
-} from '#/orpc/jobs.schema'
+} from '#db/jobs.schema'
 
 const job = base.errors({ NOT_FOUND: { message: 'Job not found' } })
 const mutableJob = job.errors({

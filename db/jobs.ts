@@ -1,13 +1,12 @@
 import { ORPCError } from '@orpc/server'
 import { and, desc, eq } from 'drizzle-orm'
 import type { z } from 'zod'
-
+import { getDb } from './index'
 import type {
   CreateJobSchema,
   ListJobsSchema,
   UpdateJobSchema,
-} from '#/orpc/jobs.schema'
-import { getDb } from './index'
+} from './jobs.schema'
 import { jobs } from './schema'
 
 type JobRow = typeof jobs.$inferSelect
