@@ -1,16 +1,15 @@
 import { useForm } from '@tanstack/react-form'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarDays,
   Check,
   Clock3,
   Info,
-  LockKeyhole,
   ShieldCheck,
   Sparkles,
   WalletCards,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { TokenSelector } from '#/components/blocks/token-selector'
 import { Badge } from '#/components/ui/badge'
@@ -36,9 +35,18 @@ const frequencies = [
   { value: 'weekly', label: 'Every week' },
   { value: 'biweekly', label: 'Every 2 weeks' },
   { value: 'monthly', label: 'Every month' },
-]
+] as const
 
 export function DcaPlanner() {
+  const queryClient = useQueryClient()
+  const [submissionError, setSubmissionError] = useState<string | null>(null)
+  const createJob = useMutation(
+    orpc.jobs.create.mutationOptions({
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: orpc.jobs.list.key() })
+      },
+    }),
+  )
   const form = useForm({
     defaultValues: {
       inputToken: null as Token | null,
@@ -47,7 +55,53 @@ export function DcaPlanner() {
       frequency: 'weekly',
       expiry: '2026-11-23',
     },
-    onSubmit: () => undefined,
+    onSubmit: async ({ value }) => {
+      setSubmissionError(null)
+      createJob.reset()
+      const { inputToken, outputToken } = value
+      if (
+        !inputToken ||
+        !outputToken ||
+        inputToken.address === outputToken.address
+      ) {
+        setSubmissionError('Choose two different tokens.')
+        return
+      }
+      const amount = parseTokenAmount(value.amount, inputToken.decimals)
+      if ('error' in amount) {
+        setSubmissionError(amount.error ?? 'Enter a valid amount.')
+        return
+      }
+      const expiresAt = new Date(`${value.expiry}T00:00:00Z`)
+      if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date()) {
+        setSubmissionError('Choose an expiry date in the future.')
+        return
+      }
+      const recurrence = frequencies.find(
+        (frequency) => frequency.value === value.frequency,
+      )?.value
+      if (!recurrence) return
+      try {
+        await createJob.mutateAsync({
+          type: 'dca',
+          payloadVersion: '1',
+          recurrence,
+          expiresAt: expiresAt.toISOString(),
+          payload: {
+            inputTokenAddress: inputToken.address,
+            inputTokenSymbol: inputToken.symbol,
+            outputTokenAddress: outputToken.address,
+            outputTokenSymbol: outputToken.symbol,
+            inputAmountBaseUnits: amount.baseUnits.toString(),
+            inputTokenDecimals: inputToken.decimals,
+          },
+        })
+      } catch (error) {
+        setSubmissionError(
+          error instanceof Error ? error.message : 'Could not submit the job.',
+        )
+      }
+    },
   })
   const defaultTokensQuery = useQuery(
     orpc.tokens.list.queryOptions({
@@ -391,18 +445,41 @@ export function DcaPlanner() {
                 </div>
               </div>
 
-              <Button
-                type="submit"
-                disabled
-                className="h-14 w-full rounded-2xl bg-[#171712] text-sm font-bold text-white opacity-100 disabled:bg-[#d7d3c8] disabled:text-black/38 disabled:opacity-100"
-              >
-                <LockKeyhole className="size-4" />
-                Execute DCA
-              </Button>
+              <form.Subscribe selector={(state) => state.isSubmitting}>
+                {(isSubmitting) => (
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="h-14 w-full rounded-2xl bg-[#171712] text-sm font-bold text-white disabled:opacity-50"
+                  >
+                    {isSubmitting ? 'Submitting…' : 'Submit DCA job'}
+                  </Button>
+                )}
+              </form.Subscribe>
+              {submissionError && (
+                <p role="alert" className="text-sm text-red-700">
+                  {submissionError}
+                </p>
+              )}
+              {createJob.isSuccess && (
+                <output className="block break-all text-sm text-green-800">
+                  Job queued: {createJob.data.id}
+                </output>
+              )}
               <p className="flex items-center justify-center gap-2 text-center text-[11px] leading-5 text-black/42">
                 <Info className="size-3.5 shrink-0" />
-                Execution is disabled in this preview. Connect a wallet to
-                unlock funding controls.
+                Jobs are saved for a future worker; execution is not yet
+                available.
+              </p>
+              <p className="text-center text-xs">
+                <a
+                  href="/api/docs"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  Open Swagger API
+                </a>
               </p>
             </div>
           </form>
