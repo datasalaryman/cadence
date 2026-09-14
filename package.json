@@ -20,6 +20,7 @@
     "start:worker": "bun apps/worker/dist/index.js",
     "typecheck": "tsc --noEmit",
     "test:jobs": "tsx --test apps/web/src/orpc/jobs.test.ts",
+    "test:worker": "tsx --test apps/worker/src/*.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",

@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence is a Solana DCA planner. It lets a user find tokens by name, symbol, or mint address, choose a purchase frequency and expiry, and submit a job to PostgreSQL. Jobs are queued for a future worker; execution is not implemented yet.
+Cadence is a Solana DCA planner. It lets a user find tokens by name, symbol, or mint address, choose a purchase frequency and expiry, and submit a job to PostgreSQL. A worker simulates execution by logging jobs, waiting two seconds, and scheduling their next occurrence.
 
 ## Stack
 
@@ -21,7 +21,7 @@ This monorepo uses a single root `package.json` and `bun.lock` so both apps use 
 ```text
 apps/
   web/                  # Full-stack TanStack Start app and API
-  worker/               # Blank TypeScript service scaffold (Bun runtime)
+  worker/               # PostgreSQL job polling service (Bun runtime)
 db/                     # Shared connection, tables, queries, and job schemas
 drizzle/                # Shared SQL migrations and metadata
 drizzle.config.ts
@@ -43,7 +43,7 @@ bun run dev
 
 The app runs at `http://localhost:3000`. API documentation is available at `http://localhost:3000/api/docs` and the OpenAPI document at `http://localhost:3000/api/openapi.json`.
 
-`bun run dev` (or `bun run dev:web`) starts the web app; `bun run dev:worker` watches the worker's empty entry point. The worker has no job-processing logic yet. Use `build:web`, `build:worker`, `start:web`, and `start:worker` for app-specific builds and startup.
+`bun run dev` (or `bun run dev:web`) starts the web app; run `bun run dev:worker` in another terminal to start the worker with file watching. Use `build:web`, `build:worker`, `start:web`, and `start:worker` for app-specific builds and startup.
 
 Environment files belong at the repository root. Bun loads them for both apps when using the root scripts, Vite's `envDir` points to the root, and Drizzle loads `.env.local` before `.env`. Deployment environment variables can be supplied directly by the host.
 
@@ -82,7 +82,7 @@ The frontend uses typed oRPC calls at `/api/rpc`. The same procedures are availa
 | PATCH | `/api/jobs/{id}` | Partially update a queued job |
 | DELETE | `/api/jobs/{id}` | Permanently delete a queued job; returns `{ id }` |
 
-Create requires `type`, `payload` (a JSON object), and `payloadVersion` (a nonempty string). Payload contents are opaque to this API; the future worker will interpret them using the job type and version. When PATCH includes `payload`, it replaces the entire payload. Omitted fields are preserved; `expiresAt` and `recurrence` can be cleared with `null`. Empty patches and unknown write fields are rejected.
+Create requires `type`, `payload` (a JSON object), and `payloadVersion` (a nonempty string). Payload contents are opaque to this API; the worker currently logs them without executing type-specific handlers. When PATCH includes `payload`, it replaces the entire payload. Omitted fields are preserved; `expiresAt` and `recurrence` can be cleared with `null`. Empty patches and unknown write fields are rejected.
 
 Worker metadata is stored in top-level columns:
 
@@ -99,7 +99,28 @@ Worker metadata is stored in top-level columns:
 | `startedAt`, `completedAt`, `lastError` | Worker execution tracking; initially null |
 | `createdAt`, `updatedAt` | Server-managed timestamps |
 
-Timestamps use ISO 8601 strings with a timezone and are stored as PostgreSQL `timestamptz`. Expiry must be after `runAt`. Recurrence is stored as scheduling intent; recurrence calculation and worker claiming/retries are future worker responsibilities. A polling index covers queue, status, run time, and priority. The future worker should claim eligible rows atomically (for example, using `FOR UPDATE SKIP LOCKED`) and maintain the worker-owned fields and `updatedAt`.
+Timestamps use ISO 8601 strings with a timezone and are stored as PostgreSQL `timestamptz`. Expiry must be after `runAt`. A polling index covers queue, status, run time, and priority.
+
+## Worker
+
+Set `DATABASE_URL` in the root `.env.local`, apply migrations, and run:
+
+```bash
+bun run dev:worker
+# Or build and run:
+bun run build:worker
+bun run start:worker
+```
+
+The worker polls all queues, selecting the oldest due `queued` job by `createdAt` (then ID), ignoring priority for this initial FIFO implementation. Future jobs remain queued without blocking due jobs. When idle or after an error, it waits one second before polling again.
+
+For each due job, it logs the full job details once per processing attempt, waits two seconds, creates a successor if `recurrence` is set, marks the original `succeeded` with `completedAt`, and logs completion after the transaction commits. Successors preserve the job's type, queue, payload/version, priority, recurrence, expiry, and attempt budget; their status and execution metadata use fresh defaults.
+
+Recurrence is calculated from completion in UTC: daily adds one day, weekly seven, biweekly fourteen, and monthly one calendar month, clamping to the month's last day. Jobs without recurrence run once. Expired jobs are cancelled, and successors at or beyond expiry are not created.
+
+The selection, simulated work, successor insertion, and completion share a transaction using `FOR UPDATE SKIP LOCKED`. Concurrent workers cannot claim the same row. Errors or crashes roll back database changes so the job remains available; a retry may repeat its processing log. `running` is transaction-local until completion, and bounded retries/leases are not implemented. SIGINT/SIGTERM finish the current job and close the database pool.
+
+## Additional Jobs API details
 
 Public clients cannot set status, attempt counts, locks, or execution timestamps. Status values are `queued`, `running`, `succeeded`, `failed`, and `cancelled`. Edits/deletes lock the row and return **409** once it is no longer queued. Missing IDs return **404**; invalid input returns **400**. The API currently follows the application's unauthenticated access model; jobs are shared across callers.
 
@@ -150,6 +171,9 @@ Job integration tests apply migrations to a disposable PostgreSQL database and e
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:password@localhost:5432/cadence_test bun run test:jobs
+TEST_DATABASE_URL=postgres://postgres:password@localhost:5432/cadence_worker_test bun run test:worker
 ```
+
+Worker tests require a separate empty, disposable database (test jobs are deleted during cleanup). They cover FIFO/due selection, the two-second delay, recurrence, expiry, and concurrent claiming, plus UTC calendar edge cases.
 
 For Vercel, use the repository root as the project Root Directory, `bun install --frozen-lockfile` as the install command, and `bun run build:web` as the build command. Nitro detects Vercel during deployment, writes `.vercel/output/` at the repository root, and uses the configured Bun 1.x function runtime.
